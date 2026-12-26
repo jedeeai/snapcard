@@ -30,6 +30,7 @@
       accent: "#1d9bf0",
       avatarRing: "rgba(15, 20, 25, 0.08)",
       mediaBorder: "rgba(15, 20, 25, 0.08)",
+      articleBg: "#f7f9fa",
       avatarFallbackBg: "#e1e8ed",
       avatarFallbackFg: "#b7c2c9",
     },
@@ -48,6 +49,7 @@
       accent: "#38a8f5",
       avatarRing: "rgba(255, 255, 255, 0.14)",
       mediaBorder: "rgba(255, 255, 255, 0.10)",
+      articleBg: "rgba(255, 255, 255, 0.05)",
       avatarFallbackBg: "#252a32",
       avatarFallbackFg: "#5c6672",
     },
@@ -553,24 +555,111 @@
 
     // ----- body text -----
     // When a translation is active the card shows *only* the translation.
-    const body = el("div", { marginTop: "15px" });
-    const textBlock = el("div", {
-      fontSize: "16.5px",
-      lineHeight: "1.68",
-      letterSpacing: "0.008em",
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word",
-      color: palette.text,
-    });
-    if (data.translatedText) {
-      textBlock.dataset.snapcardRole = "text-translated";
-      renderHighlightedText(textBlock, data.translatedText, palette.accent);
-    } else {
-      textBlock.dataset.snapcardRole = "text-original";
-      renderHighlightedText(textBlock, data.text || "", palette.accent);
+    const activeBodyText = data.translatedText != null ? data.translatedText : data.text || "";
+    if (activeBodyText || !data.articleCard) {
+      const body = el("div", { marginTop: "15px" });
+      const textBlock = el("div", {
+        fontSize: "16.5px",
+        lineHeight: "1.68",
+        letterSpacing: "0.008em",
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+        color: palette.text,
+      });
+      if (data.translatedText) {
+        textBlock.dataset.snapcardRole = "text-translated";
+        renderHighlightedText(textBlock, data.translatedText, palette.accent);
+      } else {
+        textBlock.dataset.snapcardRole = "text-original";
+        renderHighlightedText(textBlock, data.text || "", palette.accent);
+      }
+      body.appendChild(textBlock);
+      card.appendChild(body);
     }
-    body.appendChild(textBlock);
-    card.appendChild(body);
+
+    // ----- X Article card (longform post on new X web) -----
+    if (data.articleCard && (data.articleCard.title || data.articleCard.excerpt || data.articleCard.coverUrl)) {
+      const art = data.articleCard;
+      const isZh = String(options.locale || "zh").toLowerCase().indexOf("zh") === 0;
+      const artBox = el("div", {
+        marginTop: "14px",
+        borderRadius: "14px",
+        overflow: "hidden",
+        border: `1px solid ${palette.mediaBorder}`,
+        background: palette.articleBg,
+      });
+      artBox.dataset.snapcardRole = "article-card";
+
+      if (art.coverUrl) {
+        const coverWrap = el("div", {
+          width: "100%",
+          aspectRatio: "5 / 2",
+          overflow: "hidden",
+          position: "relative",
+          borderBottom: `1px solid ${palette.hairline}`,
+        });
+        const coverImg = el("img", {
+          width: "100%",
+          height: "100%",
+          display: "block",
+          objectFit: "cover",
+        });
+        coverImg.src = art.coverUrl;
+        coverWrap.appendChild(coverImg);
+        artBox.appendChild(coverWrap);
+      }
+
+      const artMeta = el("div", { padding: "14px 16px 15px" });
+      const badgeRow = el("div", {
+        display: "flex",
+        alignItems: "center",
+        gap: "5px",
+        fontSize: "12px",
+        fontWeight: "600",
+        color: palette.subtle,
+        marginBottom: "6px",
+      });
+      badgeRow.appendChild(svgEl(iconSvg("xLogo", palette.subtle, 12)));
+      badgeRow.appendChild(el("span", {}, { textContent: isZh ? "文章" : "Article" }));
+      artMeta.appendChild(badgeRow);
+
+      const shownTitle = data.translatedArticleTitle || art.title || "";
+      if (shownTitle) {
+        const titleEl = el(
+          "div",
+          {
+            fontSize: "16px",
+            fontWeight: "700",
+            lineHeight: "1.4",
+            color: palette.text,
+            wordBreak: "break-word",
+          },
+          { textContent: shownTitle }
+        );
+        titleEl.dataset.snapcardRole = "article-title";
+        artMeta.appendChild(titleEl);
+      }
+
+      const shownExcerpt = data.translatedArticleExcerpt || art.excerpt || "";
+      if (shownExcerpt) {
+        const excerptEl = el(
+          "div",
+          {
+            marginTop: "6px",
+            fontSize: "13.5px",
+            lineHeight: "1.55",
+            color: palette.subtle,
+            wordBreak: "break-word",
+          },
+          { textContent: shownExcerpt }
+        );
+        excerptEl.dataset.snapcardRole = "article-excerpt";
+        artMeta.appendChild(excerptEl);
+      }
+
+      artBox.appendChild(artMeta);
+      card.appendChild(artBox);
+    }
 
     // ----- media -----
     const media = buildMediaGrid(data.images, !!data.hasVideo, !!options.stackImages, palette);

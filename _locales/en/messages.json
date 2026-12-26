@@ -42,6 +42,9 @@
   "paddingCompact": { "message": "Compact" },
   "paddingMedium": { "message": "Medium" },
   "paddingWide": { "message": "Wide" },
+  "articleBadge": { "message": "Article" },
+  "zoomHintText": { "message": "Click card to zoom 1:1" },
+  "webStoreLink": { "message": "Web Store" },
   "watermarkLabel": { "message": "Show the SnapCard watermark on cards" },
   "brandBarText": { "message": "Made by xbangdan.com" },
   "brandLogoAlt": { "message": "xbangdan" }

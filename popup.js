@@ -24,6 +24,16 @@
     // leave the static lang="en" from popup.html
   }
 
+  try {
+    const verEl = document.getElementById("ext-version");
+    const manifest = chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest();
+    if (verEl && manifest && manifest.version) {
+      verEl.textContent = "v" + manifest.version;
+    }
+  } catch (_) {
+    // keep static fallback version badge
+  }
+
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const msg = localizedMessage(el.dataset.i18n);
     if (msg) el.textContent = msg;

@@ -45,6 +45,8 @@
     paddingCompact: "Compact",
     paddingMedium: "Medium",
     paddingWide: "Wide",
+    articleBadge: "Article",
+    zoomHintText: "Click card to zoom 1:1",
     translateLabel: "Translate",
     translatingText: "Translating…",
     translateFailedText: "Couldn't reach the translation service",
@@ -195,15 +197,46 @@
   getUiLangSetting().then(applyUiLang);
 
   // ============================================================
-  // Button injection
+  // Button injection (dual-engine: Legacy React-Native-Web + 2026-12 XDS/Tailwind)
   // ============================================================
 
-  const CAMERA_ICON =
-    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
-    'stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 ' +
-    '2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+  function buildCameraIcon(size) {
+    const s = size || 18;
+    return (
+      `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" ` +
+      'stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 ' +
+      '2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>'
+    );
+  }
 
-  function createButton() {
+  // Distinguish the real tweet engagement action bar from other [role="group"]
+  // containers inside an article — critically, 2026-12 X's video player carries
+  // role="group" aria-label="视频"/"Video" *before* the engagement bar.
+  function isEngagementGroup(group) {
+    if (!group) return false;
+    if (group.querySelector('[data-engagement-action], .x-engagement-button')) return true;
+    if (group.querySelector('[data-testid="reply"], [data-testid="retweet"], [data-testid="like"]')) return true;
+    if (group.querySelector("video")) return false;
+    const label = (group.getAttribute("aria-label") || "").toLowerCase();
+    if (/(repl|repost|retweet|like|view|回复|转帖|转发|喜欢|点赞|赞|观看|查看|浏览)/.test(label)) return true;
+    return false;
+  }
+
+  function findActionBar(root, ownerArticle) {
+    const scope = ownerArticle || root;
+    const groups = root.querySelectorAll('[role="group"]');
+    for (const g of groups) {
+      if (ownerArticle && g.closest("article") !== scope) continue;
+      if (isEngagementGroup(g)) return g;
+    }
+    return null;
+  }
+
+  function createButton(opts) {
+    opts = opts || {};
+    const sizePx = opts.sizePx || 34.75;
+    const iconPx = opts.iconPx || 18;
+    const baseColor = opts.baseColor || "rgb(113, 118, 123)";
     const btn = document.createElement("div");
     btn.className = BTN_CLASS;
     btn.setAttribute("role", "button");
@@ -211,24 +244,25 @@
     btn.setAttribute("aria-label", t("generateCardButton"));
     btn.title = t("generateCardButton");
     Object.assign(btn.style, {
-      display: "flex",
+      display: "inline-flex",
       alignItems: "center",
       justifyContent: "center",
-      width: "34.75px",
-      height: "34.75px",
+      width: `${sizePx}px`,
+      height: `${sizePx}px`,
+      flexShrink: "0",
       borderRadius: "9999px",
-      color: "rgb(113, 118, 123)",
+      color: baseColor,
       cursor: "pointer",
-      transition: "background-color 0.2s ease, color 0.2s ease",
+      transition: "background-color 0.18s ease, color 0.18s ease, transform 0.15s ease",
     });
-    btn.innerHTML = CAMERA_ICON;
+    btn.innerHTML = buildCameraIcon(iconPx);
     btn.addEventListener("mouseenter", () => {
-      btn.style.backgroundColor = "rgba(29, 155, 240, 0.1)";
+      btn.style.backgroundColor = "rgba(29, 155, 240, 0.12)";
       btn.style.color = "rgb(29, 155, 240)";
     });
     btn.addEventListener("mouseleave", () => {
       btn.style.backgroundColor = "transparent";
-      btn.style.color = "rgb(113, 118, 123)";
+      btn.style.color = baseColor;
     });
     // Deliberately no click listener here — X's React tree intercepts clicks
     // on nodes it doesn't own via a capture-phase listener on window/#react-root
@@ -240,30 +274,54 @@
 
   function injectButton(article) {
     if (processed.has(article)) return;
-    const group = article.querySelector('[role="group"]');
-    if (!group) return; // action bar not rendered yet; a later mutation will retry
+    const group = findActionBar(article, article);
+    if (!group) return; // nested quote tweet (no action bar) or action bar not rendered yet
     if (group.querySelector(`.${BTN_CLASS}`)) {
       processed.add(article);
       return;
     }
-    group.appendChild(createButton());
+
+    // In 2026-12 X web, reply/repost/like/views each wear flex-1 while bookmark
+    // and share sit inside a trailing `.flex.shrink-0.items-center` cluster.
+    // Mounting inside that trailing cluster keeps the 4 main stat columns evenly
+    // spaced and matches the exact pill size (40px on focal tweet, 36px in feed).
+    const shareBtn = group.querySelector('[data-engagement-action="share"]');
+    let mountTarget = group;
+    let sizePx = 34.75;
+    let iconPx = 18;
+    let baseColor = "rgb(113, 118, 123)";
+    if (shareBtn) {
+      if (shareBtn.parentElement && shareBtn.parentElement !== group) {
+        mountTarget = shareBtn.parentElement;
+      }
+      const pill = shareBtn.querySelector(".x-engagement-pill");
+      const isFocal = pill && pill.classList && pill.classList.contains("h-10");
+      sizePx = isFocal ? 40 : 36;
+      iconPx = isFocal ? 19.5 : 18.5;
+      try {
+        const computed = window.getComputedStyle(shareBtn).color;
+        if (computed && computed !== "rgba(0, 0, 0, 0)") baseColor = computed;
+      } catch (_) {
+        // keep default secondary gray
+      }
+    }
+
+    mountTarget.appendChild(createButton({ sizePx, iconPx, baseColor }));
     processed.add(article);
   }
 
+  // 2026-12 X dropped data-testid="tweet" and role="article" (even setting
+  // role="none" on timeline/reply <article> nodes), so scan all <article> tags;
+  // findActionBar() filters out non-tweet or nested quote-tweet articles.
   function scanForTweets(root) {
-    (root || document)
-      .querySelectorAll('article[data-testid="tweet"], article[role="article"]')
-      .forEach(injectButton);
+    (root || document).querySelectorAll("article").forEach(injectButton);
   }
 
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes) {
         if (node.nodeType !== 1) continue;
-        if (
-          node.matches &&
-          (node.matches('article[data-testid="tweet"]') || node.matches('article[role="article"]'))
-        ) {
+        if (node.tagName === "ARTICLE") {
           injectButton(node);
         }
         if (node.querySelectorAll) scanForTweets(node);
@@ -333,17 +391,40 @@
     return null;
   }
 
+  function extractButtonStat(scope, selector) {
+    const el = scope.querySelector(selector);
+    if (!el) return null;
+    const aria = el.getAttribute("aria-label") || "";
+    if (aria) {
+      const m = aria.match(/([\d.,]+\s*[KMB万亿]?)/i);
+      if (m) {
+        const v = parseCount(m[1]);
+        if (v != null) return v;
+      }
+    }
+    const vis = el.querySelector(".x-animated-count-visual");
+    if (vis && vis.textContent) return parseCount(vis.textContent.trim());
+    return null;
+  }
+
   function extractStats(root) {
     let label = "";
-    const group = root.querySelector('[role="group"][aria-label]');
+    const group = findActionBar(root) || root.querySelector('[role="group"][aria-label]:not([aria-label="视频"]):not([aria-label="Video"])');
     if (group) label = group.getAttribute("aria-label") || "";
 
     const stats = {
       replies: pickStat(label, ["replies", "reply", "条回复", "回复"]),
-      reposts: pickStat(label, ["reposts", "repost", "retweets", "次转帖", "转帖", "转发"]),
-      likes: pickStat(label, ["likes", "like", "次喜欢", "喜欢", "个赞", "赞"]),
-      views: pickStat(label, ["views", "view", "次观看", "观看", "次查看", "查看"]),
+      reposts: pickStat(label, ["reposts", "repost", "retweets", "retweet", "次转帖", "转帖", "转发"]),
+      likes: pickStat(label, ["likes", "like", "次点赞", "点赞", "次喜欢", "喜欢", "个赞", "赞"]),
+      views: pickStat(label, ["views", "view", "次观看", "观看", "次查看", "查看", "浏览"]),
     };
+
+    if (group) {
+      if (stats.replies == null) stats.replies = extractButtonStat(group, '[data-engagement-action="reply"] button');
+      if (stats.reposts == null) stats.reposts = extractButtonStat(group, '[data-engagement-action="retweet"] button');
+      if (stats.likes == null) stats.likes = extractButtonStat(group, '[data-engagement-action="like"] button');
+      if (stats.views == null) stats.views = extractButtonStat(group, '[data-engagement-action="generic"] button');
+    }
 
     if (stats.views == null) {
       const a = root.querySelector('a[href$="/analytics"][aria-label]');
@@ -352,32 +433,51 @@
         if (mm) stats.views = parseCount(mm[1]);
       }
     }
+    if (stats.views == null) {
+      const viewLinks = root.querySelectorAll('a[href*="/status/"]');
+      for (const a of viewLinks) {
+        const txt = (a.textContent || "").trim();
+        if (/(浏览|views?)/i.test(txt)) {
+          const mm = txt.match(/([\d.,]+\s*[KMB万亿]?)/i);
+          if (mm) {
+            stats.views = parseCount(mm[1]);
+            break;
+          }
+        }
+      }
+    }
     return stats;
   }
 
-  // Walk a node's children, turning emoji <img alt> and inline <a> text into
-  // plain text so the extracted string reads naturally (X renders emoji as
-  // <img>, and real paragraph breaks in the tweet body live as literal "\n"
-  // characters inside a text node's own content — never as separate
-  // whitespace-only text nodes between sibling elements).
-  //
-  // A whitespace-only text node between two elements (e.g. "\n  " sitting
-  // between a name <span> and an emoji <img>) is HTML source formatting, not
-  // tweet content — X's own React output has none of it, but nothing stops
-  // some other markup (or a hand-written test fixture) from having it. If we
-  // included it literally, an emoji between two spans would land on its own
-  // indented line. So it's folded down to a single inline space instead.
-  // Other extensions inject their own elements into X's tweet DOM (e.g. a
-  // "collected" badge whose logo <img alt> would otherwise be read as emoji
-  // text and spliced into the display name). X's own React output only ever
-  // carries generated class names ("css-…" / "r-…") or no class at all, so
-  // any element wearing a class outside that scheme is foreign — not tweet
-  // content — and text extraction skips it wholesale.
+  // Filter out third-party extension elements injected into X's tweet DOM
+  // (e.g. x-track-badge's `.xtb-badge` carrying `<img alt="已收录">`, immersive
+  // translation blocks, or SnapCard's own button). Note: 2026-12 X migrated
+  // from React Native Web (`css-*`/`r-*`) to Tailwind + XDS utility classes
+  // (`text-body`, `letterforms-chirp`, `x-link`, etc.), so we match known
+  // third-party prefixes/attributes rather than rejecting non-`css-/r-` classes.
+  const FOREIGN_CLASS_RE =
+    /^(xtb-|snapcard-|immersive-translate|xku-|x-velocity|x-alert|jedee-|translate-|trancy-|kiss-translator)/i;
+
   function isForeignNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute("data-snapcard-ignore") || el.hasAttribute("data-immersive-translate-walked")) {
+      return true;
+    }
+    if (el.id && /^(immersive-translate|snapcard-)/i.test(el.id)) return true;
     for (const cls of el.classList) {
-      if (!/^(css-|r-)/.test(cls)) return true;
+      if (FOREIGN_CLASS_RE.test(cls)) return true;
     }
     return false;
+  }
+
+  function isEmojiImage(img) {
+    const src = img.getAttribute("src") || "";
+    if (!src) return false;
+    // Never treat user/org profile avatars (e.g. 2026-12 X's inline affiliate
+    // company badge `<img alt="X" src="...profile_images...">`) or tweet media
+    // thumbnails as inline emoji text.
+    if (/profile_images|\/media\/|video_thumb|card_img/i.test(src)) return false;
+    return true;
   }
 
   function textWithEmoji(node) {
@@ -388,9 +488,13 @@
         out += /^\s*$/.test(raw) ? (raw.length ? " " : "") : raw;
       } else if (child.nodeType === 1) {
         if (isForeignNode(child)) return;
-        if (child.tagName === "IMG") out += child.getAttribute("alt") || "";
-        else if (child.tagName === "BR") out += "\n";
-        else out += textWithEmoji(child);
+        if (child.tagName === "IMG") {
+          if (isEmojiImage(child)) out += child.getAttribute("alt") || "";
+        } else if (child.tagName === "BR") {
+          out += "\n";
+        } else {
+          out += textWithEmoji(child);
+        }
       }
     });
     return out;
@@ -409,7 +513,10 @@
 
   function toLargeAvatar(url) {
     if (!url) return url;
-    return url.replace(/_(normal|bigger|mini|200x200|400x400)\.(jpg|jpeg|png|webp)/i, "_400x400.$2");
+    return url.replace(
+      /_(normal|bigger|mini|x96|reasonably_small|200x200|400x400)\.(jpg|jpeg|png|webp)/i,
+      "_400x400.$2"
+    );
   }
 
   function toLargeImage(url) {
@@ -424,16 +531,33 @@
   }
 
   function extractAvatar(root) {
-    const img = root.querySelector('[data-testid^="Tweet-User-Avatar"] img, img[src*="profile_images"]');
-    if (!img) return null;
-    return toLargeAvatar(img.getAttribute("src") || img.src);
+    const legacy = root.querySelector('[data-testid^="Tweet-User-Avatar"] img');
+    if (legacy) return toLargeAvatar(legacy.getAttribute("src") || legacy.src);
+
+    // 2026-12 X web: main author avatar sits inside `.x-avatar` in the top
+    // author block; skip miniature `.x-avatar` inside video attribution pills
+    // (`[data-accessory="true"]`) and inline 1em org badges.
+    const avatars = root.querySelectorAll(".x-avatar img");
+    for (const img of avatars) {
+      if (img.closest('[data-accessory="true"], [role="group"]')) continue;
+      return toLargeAvatar(img.getAttribute("src") || img.src);
+    }
+
+    const candidates = root.querySelectorAll('img[src*="profile_images"]');
+    for (const img of candidates) {
+      const cls = img.getAttribute("class") || "";
+      if (cls.indexOf("size-[1em]") !== -1) continue; // affiliate org square icon next to verified badge
+      if (img.closest('[data-accessory="true"], [role="group"]')) continue;
+      return toLargeAvatar(img.getAttribute("src") || img.src);
+    }
+    return null;
   }
 
   // Find the leaf element whose text starts with "@" — that's the handle.
   function findHandleNode(node) {
     if (!node || node.nodeType !== 1 || isForeignNode(node)) return null;
     const text = (node.textContent || "").trim();
-    if (text.startsWith("@") && !node.querySelector("span, a")) return node;
+    if (/^@[A-Za-z0-9_]{1,20}$/.test(text) && !node.querySelector("span, a, div")) return node;
     for (const child of node.children) {
       const found = findHandleNode(child);
       if (found) return found;
@@ -441,83 +565,248 @@
     return null;
   }
 
-  function extractNameAndHandle(root) {
-    const container = root.querySelector('[data-testid="User-Name"]');
-    if (!container) return { displayName: "", handle: "", verified: false };
+  function hasVerifiedIcon(scope) {
+    if (!scope) return false;
+    if (scope.querySelector('svg[aria-label], [data-icon*="verified"]')) return true;
+    const uses = scope.querySelectorAll("svg use");
+    for (const u of uses) {
+      const href = u.getAttribute("href") || u.getAttribute("xlink:href") || "";
+      if (href.indexOf("icon-verified") !== -1) return true;
+    }
+    return false;
+  }
 
-    const verified = !!container.querySelector("svg[aria-label]");
-    const handleNode = findHandleNode(container);
+  function extractNameAndHandle(root) {
+    // 1. Legacy X DOM (`[data-testid="User-Name"]`)
+    const legacyContainer = root.querySelector('[data-testid="User-Name"]');
+    if (legacyContainer) {
+      const verified = hasVerifiedIcon(legacyContainer);
+      const handleNode = findHandleNode(legacyContainer);
+      const handle = handleNode ? (handleNode.textContent || "").trim() : "";
+
+      let displayName = "";
+      for (const child of legacyContainer.children) {
+        if (handleNode && child.contains(handleNode)) continue;
+        if (isForeignNode(child)) continue;
+        const text = normalizeExtractedText(textWithEmoji(child));
+        if (text) {
+          displayName = text;
+          break;
+        }
+      }
+      if (!displayName) {
+        displayName = normalizeExtractedText(textWithEmoji(legacyContainer).replace(handle, ""));
+      }
+      return { displayName, handle, verified };
+    }
+
+    // 2. 2026-12 X web DOM (`[data-anchor-to-hovered-child]` or `[id$="-author"]`)
+    const authorBox =
+      root.querySelector('[id$="-author"]') ||
+      root.querySelector("[data-anchor-to-hovered-child]");
+    if (!authorBox) return { displayName: "", handle: "", verified: false };
+
+    const verified = hasVerifiedIcon(authorBox);
+    const handleNode = findHandleNode(authorBox);
     const handle = handleNode ? (handleNode.textContent || "").trim() : "";
 
     let displayName = "";
-    for (const child of container.children) {
-      if (handleNode && child.contains(handleNode)) continue;
-      if (isForeignNode(child)) continue;
-      const text = normalizeExtractedText(textWithEmoji(child));
-      if (text) {
-        displayName = text;
-        break;
-      }
+    const boldName = authorBox.querySelector(".font-semibold, [class*='font-bold']");
+    if (boldName && (!handleNode || !boldName.contains(handleNode))) {
+      displayName = normalizeExtractedText(textWithEmoji(boldName));
     }
     if (!displayName) {
-      displayName = normalizeExtractedText(textWithEmoji(container).replace(handle, ""));
+      const links = authorBox.querySelectorAll("a[href^='/']");
+      for (const a of links) {
+        if (a.querySelector(".x-avatar")) continue;
+        if (handleNode && a.contains(handleNode)) continue;
+        const txt = normalizeExtractedText(textWithEmoji(a));
+        if (txt && !txt.startsWith("@")) {
+          displayName = txt;
+          break;
+        }
+      }
     }
     return { displayName, handle, verified };
   }
 
   function extractText(root) {
-    const textEl = root.querySelector('[data-testid="tweetText"]');
-    if (!textEl) return "";
-    return normalizeExtractedText(textWithEmoji(textEl));
+    // 1. Legacy X (`[data-testid="tweetText"]`)
+    const legacyEl = root.querySelector('[data-testid="tweetText"]');
+    if (legacyEl) return normalizeExtractedText(textWithEmoji(legacyEl));
+
+    // 2. 2026-12 X web (`[id$="-text"]` in timeline/replies, or `.letterforms-chirp.whitespace-pre-wrap` on focal tweet)
+    const modernEl =
+      root.querySelector('[id$="-text"]') ||
+      root.querySelector(".letterforms-chirp.whitespace-pre-wrap, .whitespace-pre-wrap[dir]");
+    if (!modernEl) return "";
+    return normalizeExtractedText(textWithEmoji(modernEl));
+  }
+
+  function extractArticleCard(root) {
+    const cardEl = root.querySelector('[class*="group/article-card"]');
+    if (!cardEl) return null;
+    const coverImg = cardEl.querySelector('img[src*="pbs.twimg.com/media/"], img[src]');
+    const titleEl = cardEl.querySelector(".font-article.font-bold, .text-headline1");
+    const excerptEl = cardEl.querySelector(".font-article.font-normal");
+    const title = titleEl ? normalizeExtractedText(textWithEmoji(titleEl)) : "";
+    const excerpt = excerptEl ? normalizeExtractedText(textWithEmoji(excerptEl)) : "";
+    const coverUrl = coverImg ? toLargeImage(coverImg.getAttribute("src")) : null;
+    if (!title && !excerpt && !coverUrl) return null;
+    return { title, excerpt, coverUrl };
   }
 
   // Reads each photo's *displayed* aspect ratio straight off the live
-  // timeline (getBoundingClientRect on the tweetPhoto container, not the
-  // <img>'s natural size) so the card's grid can mirror however X itself is
-  // actually cropping/showing it — a tall 9:16 screenshot shown near-full-
-  // height in a 2-up row on x.com should look the same way in the card, not
-  // get force-cropped by a generic fixed ratio.
-  //
-  // Must run on the *live* `article` (not a detached clone) — getBoundingClientRect
-  // on an unattached node returns an all-zero rect. Nested quote-tweet photos
-  // are excluded by checking each <img>'s closest <article> is this one, not
-  // an inner one.
+  // timeline (getBoundingClientRect on the photo container, falling back to
+  // width/height attributes on 2026-12 X's lazy images).
   function extractImages(article) {
     const results = [];
+    const seen = new Set();
+
+    function pushImg(img, container) {
+      const rawSrc = img.getAttribute("src");
+      if (!rawSrc) return;
+      const largeUrl = toLargeImage(rawSrc);
+      if (seen.has(largeUrl)) return;
+      seen.add(largeUrl);
+      const box = container || img;
+      const rect = box.getBoundingClientRect();
+      let aspectRatio = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : null;
+      if (!aspectRatio) {
+        const attrW = Number(img.getAttribute("width"));
+        const attrH = Number(img.getAttribute("height"));
+        if (attrW > 0 && attrH > 0) aspectRatio = attrW / attrH;
+      }
+      results.push({ url: largeUrl, aspectRatio });
+    }
+
+    // 1. Legacy X (`[data-testid="tweetPhoto"] img[src]`)
     article.querySelectorAll('[data-testid="tweetPhoto"] img[src]').forEach((img) => {
-      if (img.closest("article") !== article) return; // inside a nested quote tweet — skip
-      const container = img.closest('[data-testid="tweetPhoto"]') || img;
-      const rect = container.getBoundingClientRect();
-      const aspectRatio = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : null;
-      results.push({ url: toLargeImage(img.getAttribute("src")), aspectRatio });
+      if (img.closest("article") !== article) return;
+      pushImg(img, img.closest('[data-testid="tweetPhoto"]') || img);
+    });
+    if (results.length) return results;
+
+    // 2. 2026-12 X web (`img[src*="pbs.twimg.com/media/"]` outside X Article cards)
+    article.querySelectorAll('img[src*="pbs.twimg.com/media/"]').forEach((img) => {
+      if (img.closest("article") !== article) return;
+      if (img.closest('[class*="group/article-card"]')) return; // handled by extractArticleCard
+      const ratioBox = img.closest('[style*="aspect-ratio"]') || img.parentElement || img;
+      pushImg(img, ratioBox);
     });
     return results;
   }
 
-  function extractVideo(root) {
-    const videoLike = root.querySelector('video, [data-testid="videoPlayer"]');
-    if (!videoLike) return { hasVideo: false, poster: null };
+  function extractVideo(root, liveArticle) {
+    const videoLike = root.querySelector(
+      'video, [data-testid="videoPlayer"], [role="group"][aria-label="视频"], [role="group"][aria-label="Video"]'
+    );
+    if (!videoLike) return { hasVideo: false, poster: null, aspectRatio: null };
     const posterEl = root.querySelector("video[poster]");
-    return { hasVideo: true, poster: posterEl ? posterEl.getAttribute("poster") : null };
+    let poster = posterEl ? posterEl.getAttribute("poster") : null;
+    if (!poster) {
+      const thumbImg = root.querySelector(
+        'img[src*="amplify_video_thumb"], img[src*="ext_tw_video_thumb"], img[src*="tweet_video_thumb"]'
+      );
+      if (thumbImg) poster = thumbImg.getAttribute("src");
+    }
+    let aspectRatio = null;
+    if (liveArticle) {
+      for (const v of liveArticle.querySelectorAll('video, [role="group"][aria-label="视频"], [role="group"][aria-label="Video"]')) {
+        if (v.closest("article") !== liveArticle) continue;
+        const box = v.closest('[style*="aspect-ratio"]') || v;
+        const r = box.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          aspectRatio = r.width / r.height;
+          break;
+        }
+      }
+    }
+    return { hasVideo: true, poster, aspectRatio };
+  }
+
+  // Decode X's 64-bit Snowflake tweet ID (`(id >> 22) + 1288834974657`) into an
+  // exact UTC ISO timestamp — 2026-12 X removed `<time datetime="...">` across
+  // both timeline and status pages, showing only "8小时" or "12月25日" in feed,
+  // while every tweet still carries its `/handle/status/<id>` permalink.
+  const TWITTER_EPOCH_MS = 1288834974657n;
+  const MIN_SNOWFLAKE_ID = 300000000000000n; // ~Nov 2010
+
+  function snowflakeToIso(statusIdStr) {
+    if (!statusIdStr || !/^\d{15,22}$/.test(statusIdStr)) return null;
+    try {
+      const id = BigInt(statusIdStr);
+      if (id < MIN_SNOWFLAKE_ID) return null;
+      const ms = Number((id >> 22n) + TWITTER_EPOCH_MS);
+      const d = new Date(ms);
+      return isNaN(d.getTime()) ? null : d.toISOString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractDatetime(root) {
+    const timeEl = root.querySelector("time[datetime]");
+    if (timeEl) return timeEl.getAttribute("datetime");
+
+    // 1. Timeline / reply timestamp link (`id="_r_xx_-time"`)
+    const timeLink = root.querySelector('a[id$="-time"][href*="/status/"]');
+    if (timeLink) {
+      const m = (timeLink.getAttribute("href") || "").match(/\/status\/(\d{15,22})/);
+      if (m) {
+        const iso = snowflakeToIso(m[1]);
+        if (iso) return iso;
+      }
+    }
+
+    // 2. Focal tweet permalink (`href="/handle/status/<id>"` outside body text & quote frames)
+    const links = root.querySelectorAll('a[href*="/status/"]');
+    for (const a of links) {
+      if (a.getAttribute("aria-hidden") === "true") continue;
+      if (!(a.textContent || "").trim()) continue;
+      const href = a.getAttribute("href") || "";
+      if (!href.startsWith("/")) continue; // skip external status URLs mentioned inside tweet body
+      if (/\/(photo|video|analytics)\b/.test(href)) continue;
+      if (a.closest('.letterforms-chirp, [data-testid="tweetText"], .embedded-tweet, [data-slot="embedded-tweet-frame"]')) continue;
+      const m = href.match(/\/status\/(\d{15,22})/);
+      if (m) {
+        const iso = snowflakeToIso(m[1]);
+        if (iso) return iso;
+      }
+    }
+    return null;
+  }
+
+  function extractTruncated(root) {
+    if (root.querySelector('[data-testid="tweet-text-show-more-link"]')) return true;
+    const candidates = root.querySelectorAll("a, button");
+    for (const el of candidates) {
+      if (el.closest('[role="group"]')) continue;
+      const txt = (el.textContent || "").trim();
+      if (txt === "显示更多" || /^show more$/i.test(txt)) return true;
+    }
+    return false;
   }
 
   function extractTweetData(article) {
-    // Strip nested (quote-tweet) <article> elements so avatar/name/text/media
-    // extraction never accidentally reaches into the quoted tweet.
+    // Strip nested quote-tweet frames & nested <article> elements so avatar/
+    // name/text/media/permalink extraction never reaches into a quoted tweet.
     const root = article.cloneNode(true);
-    root.querySelectorAll("article").forEach((nested) => nested.remove());
+    root.querySelectorAll('[data-slot="embedded-tweet-frame"], .embedded-tweet, article').forEach((nested) => nested.remove());
 
     const { displayName, handle, verified } = extractNameAndHandle(root);
     const text = extractText(root);
+    const articleCard = extractArticleCard(root);
     // extractImages needs the *live* article (not the detached clone) for
     // getBoundingClientRect() to return real numbers — see its own comment.
     let images = extractImages(article).slice(0, 4);
-    const video = extractVideo(root);
-    if (video.hasVideo && video.poster && !images.length) images = [{ url: video.poster, aspectRatio: null }];
+    const video = extractVideo(root, article);
+    if (video.hasVideo && video.poster && !images.length) {
+      images = [{ url: video.poster, aspectRatio: video.aspectRatio }];
+    }
 
-    const timeEl = root.querySelector("time[datetime]");
-    const datetime = timeEl ? timeEl.getAttribute("datetime") : null;
-    const truncated = !!root.querySelector('[data-testid="tweet-text-show-more-link"]');
+    const datetime = extractDatetime(root);
+    const truncated = extractTruncated(root);
 
     return {
       avatar: extractAvatar(root),
@@ -525,6 +814,7 @@
       handle,
       verified,
       text,
+      articleCard,
       images,
       hasVideo: video.hasVideo,
       stats: extractStats(root),
@@ -952,36 +1242,58 @@
     const shadow = host.attachShadow({ mode: "open" });
 
     const styleEl = document.createElement("style");
-    styleEl.textContent = "@keyframes snapcard-spin { to { transform: rotate(360deg); } }";
+    styleEl.textContent =
+      "@keyframes snapcard-spin { to { transform: rotate(360deg); } }" +
+      ".sc-chip { display:inline-flex; align-items:center; gap:6px; padding:5px 11px; border-radius:9999px; " +
+      "border:1px solid #d7dfe4; background:#ffffff; font-size:12.5px; font-weight:500; color:#0f1419; " +
+      "cursor:pointer; user-select:none; transition:border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease; }" +
+      ".sc-chip:hover { border-color:#99b3c6; background:#f7f9fa; }" +
+      ".sc-chip:has(input:checked) { border-color:#1d9bf0; background:rgba(29, 155, 240, 0.10); color:#0b5c99; font-weight:600; }" +
+      ".sc-chip input[type='checkbox'] { accent-color:#1d9bf0; margin:0; width:14px; height:14px; cursor:pointer; }";
     shadow.appendChild(styleEl);
 
     const overlay = document.createElement("div");
     Object.assign(overlay.style, {
       position: "fixed",
       inset: "0",
-      background: "rgba(0, 0, 0, 0.6)",
+      background: "rgba(15, 20, 25, 0.62)",
+      backdropFilter: "blur(4px)",
+      WebkitBackdropFilter: "blur(4px)",
       zIndex: "2147483647",
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      fontFamily: '-apple-system, "Segoe UI", sans-serif',
+      overflow: "hidden",
+      overscrollBehavior: "contain",
+      fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif',
     });
 
     const panel = document.createElement("div");
     Object.assign(panel.style, {
       background: "#ffffff",
-      borderRadius: "16px",
-      maxWidth: "680px",
+      borderRadius: "20px",
+      maxWidth: "688px",
       width: "92vw",
       maxHeight: "90vh",
       overflow: "auto",
-      padding: "20px",
-      boxShadow: "0 20px 60px rgba(0, 0, 0, 0.3)",
+      overscrollBehavior: "contain",
+      padding: "16px 20px 20px",
+      border: "1px solid rgba(15, 20, 25, 0.08)",
+      boxShadow: "0 24px 64px -12px rgba(0, 0, 0, 0.34), 0 4px 16px rgba(0, 0, 0, 0.08)",
       boxSizing: "border-box",
     });
 
     const previewWrap = document.createElement("div");
-    Object.assign(previewWrap.style, { display: "flex", justifyContent: "center", marginBottom: "16px" });
+    Object.assign(previewWrap.style, {
+      display: "flex",
+      justifyContent: "center",
+      marginBottom: "14px",
+      background: "#f4f6f8",
+      border: "1px solid rgba(15, 20, 25, 0.06)",
+      borderRadius: "14px",
+      padding: "12px",
+      boxSizing: "border-box",
+    });
 
     const loadingWrap = document.createElement("div");
     Object.assign(loadingWrap.style, {
@@ -1042,7 +1354,39 @@
     // path as the original open, so every label re-renders in the new
     // language — no in-place retranslation of dozens of nodes.
     const headerRow = document.createElement("div");
-    Object.assign(headerRow.style, { display: "flex", justifyContent: "flex-end", marginBottom: "8px" });
+    Object.assign(headerRow.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: "10px",
+    });
+    const brandTitle = document.createElement("div");
+    Object.assign(brandTitle.style, {
+      display: "flex",
+      alignItems: "center",
+      gap: "7px",
+      fontSize: "13.5px",
+      fontWeight: "700",
+      color: "#0f1419",
+      letterSpacing: "-0.01em",
+    });
+    brandTitle.innerHTML =
+      '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(29,155,240,0.12);color:#1d9bf0;">' +
+      buildCameraIcon(13) +
+      "</span><span>SnapCard</span>";
+    const zoomTip = document.createElement("span");
+    Object.assign(zoomTip.style, {
+      fontSize: "11.5px",
+      fontWeight: "500",
+      color: "#536471",
+      marginLeft: "4px",
+    });
+    zoomTip.textContent = "· " + t("zoomHintText");
+    brandTitle.appendChild(zoomTip);
+
+    const headerRight = document.createElement("div");
+    Object.assign(headerRight.style, { display: "flex", alignItems: "center", gap: "6px" });
+
     const langBtn = document.createElement("button");
     langBtn.type = "button";
     langBtn.dataset.snapcardRole = "lang-toggle";
@@ -1053,7 +1397,7 @@
       background: "#ffffff",
       color: "#0f1419",
       borderRadius: "9999px",
-      padding: "4px 10px",
+      padding: "4px 11px",
       fontSize: "12px",
       fontWeight: "600",
       cursor: "pointer",
@@ -1063,7 +1407,9 @@
       closeModal(host);
       if (options.article) handleGenerateClick(options.article);
     });
-    headerRow.appendChild(langBtn);
+    headerRight.appendChild(langBtn);
+    headerRow.appendChild(brandTitle);
+    headerRow.appendChild(headerRight);
     panel.insertBefore(headerRow, panel.firstChild);
 
     if (data.truncated) {
@@ -1083,6 +1429,8 @@
 
     const state = {
       translatedText: null,
+      translatedArticleTitle: null,
+      translatedArticleExcerpt: null,
       style: VALID_STYLES.includes(options.style) ? options.style : "white",
       customBgs: options.customBgs || [],
       hideStats: !!options.hideStats,
@@ -1234,7 +1582,11 @@
 
     async function rebuildCard() {
       const seq = ++rebuildSeq;
-      const cardData = Object.assign({}, data, { translatedText: state.translatedText });
+      const cardData = Object.assign({}, data, {
+        translatedText: state.translatedText,
+        translatedArticleTitle: state.translatedArticleTitle,
+        translatedArticleExcerpt: state.translatedArticleExcerpt,
+      });
       const cardOptions = {
         watermark: options.watermark,
         hideStats: state.hideStats,
@@ -1708,19 +2060,11 @@
     });
 
     const leftControls = document.createElement("div");
-    Object.assign(leftControls.style, { display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" });
+    Object.assign(leftControls.style, { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" });
 
-    // "隐藏互动数据" — always available (unlike Translate, which only shows
-    // up for mostly-non-Chinese text), same row/style, remembered like style.
+    // "隐藏互动数据" — pill chip with native checkbox preserved inside.
     const hideStatsLabel = document.createElement("label");
-    Object.assign(hideStatsLabel.style, {
-      display: "flex",
-      alignItems: "center",
-      gap: "6px",
-      fontSize: "13px",
-      color: "#0f1419",
-      cursor: "pointer",
-    });
+    hideStatsLabel.className = "sc-chip";
     const hideStatsCheckbox = document.createElement("input");
     hideStatsCheckbox.type = "checkbox";
     hideStatsCheckbox.checked = state.hideStats;
@@ -1735,16 +2079,9 @@
     });
     leftControls.appendChild(hideStatsLabel);
 
-    // "隐藏时间" — same row/style/pattern as "隐藏互动数据", right after it.
+    // "隐藏时间" — same pill chip pattern right after it.
     const hideTimeLabel = document.createElement("label");
-    Object.assign(hideTimeLabel.style, {
-      display: "flex",
-      alignItems: "center",
-      gap: "6px",
-      fontSize: "13px",
-      color: "#0f1419",
-      cursor: "pointer",
-    });
+    hideTimeLabel.className = "sc-chip";
     const hideTimeCheckbox = document.createElement("input");
     hideTimeCheckbox.type = "checkbox";
     hideTimeCheckbox.checked = state.hideTime;
@@ -1759,19 +2096,10 @@
     });
     leftControls.appendChild(hideTimeLabel);
 
-    // Vertical-stack toggle, only offered when it can do anything (3+
-    // images — 1 and 2 images already always show in full, see
-    // finalizeMediaLayout). Same pattern as the two hide toggles above.
+    // Vertical-stack toggle, only offered when it can do anything (3+ images).
     if ((data.images || []).length >= 3) {
       const stackLabel = document.createElement("label");
-      Object.assign(stackLabel.style, {
-        display: "flex",
-        alignItems: "center",
-        gap: "6px",
-        fontSize: "13px",
-        color: "#0f1419",
-        cursor: "pointer",
-      });
+      stackLabel.className = "sc-chip";
       const stackCheckbox = document.createElement("input");
       stackCheckbox.type = "checkbox";
       stackCheckbox.checked = state.stackImages;
@@ -1791,11 +2119,10 @@
     const statusText = document.createElement("span");
     Object.assign(statusText.style, { fontSize: "12px", color: "#536471" });
 
-    // Always offered — the translate direction adapts to the tweet instead
-    // (see translateTargetLang).
+    // Always offered — the translate direction adapts to the tweet (or X Article) instead.
     {
       const label = document.createElement("label");
-      Object.assign(label.style, { display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#0f1419", cursor: "pointer" });
+      label.className = "sc-chip";
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       const labelText = document.createElement("span");
@@ -1809,13 +2136,45 @@
         if (checkbox.checked) {
           statusText.textContent = t("translatingText");
           try {
-            const res = await chrome.runtime.sendMessage({
-              type: "translate",
-              text: data.text,
-              target: translateTargetLang(data.text),
-            });
-            if (res && res.ok) {
-              state.translatedText = res.text;
+            const sampleText =
+              data.text ||
+              (data.articleCard && [data.articleCard.title, data.articleCard.excerpt].filter(Boolean).join("\n")) ||
+              "";
+            const target = translateTargetLang(sampleText);
+            const tasks = [];
+            if (data.text) {
+              tasks.push(
+                chrome.runtime.sendMessage({ type: "translate", text: data.text, target }).then((r) => ({
+                  kind: "body",
+                  res: r,
+                }))
+              );
+            }
+            if (data.articleCard && data.articleCard.title) {
+              tasks.push(
+                chrome.runtime
+                  .sendMessage({ type: "translate", text: data.articleCard.title, target })
+                  .then((r) => ({ kind: "artTitle", res: r }))
+              );
+            }
+            if (data.articleCard && data.articleCard.excerpt) {
+              tasks.push(
+                chrome.runtime
+                  .sendMessage({ type: "translate", text: data.articleCard.excerpt, target })
+                  .then((r) => ({ kind: "artExcerpt", res: r }))
+              );
+            }
+            const outcomes = await Promise.all(tasks);
+            const allOk = outcomes.length > 0 && outcomes.every((o) => o.res && o.res.ok);
+            if (allOk) {
+              outcomes.forEach((o) => {
+                if (o.kind === "body") state.translatedText = o.res.text;
+                if (o.kind === "artTitle") state.translatedArticleTitle = o.res.text;
+                if (o.kind === "artExcerpt") state.translatedArticleExcerpt = o.res.text;
+              });
+              statusText.textContent = "";
+            } else if (!tasks.length) {
+              state.translatedText = "";
               statusText.textContent = "";
             } else {
               statusText.textContent = t("translateFailedText");
@@ -1827,6 +2186,8 @@
           }
         } else {
           state.translatedText = null;
+          state.translatedArticleTitle = null;
+          state.translatedArticleExcerpt = null;
           statusText.textContent = "";
         }
         rebuildCard();

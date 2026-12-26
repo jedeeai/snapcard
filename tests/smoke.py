@@ -1434,6 +1434,102 @@ with sync_playwright() as p:
     if not pad24_info or pad24_info["heartRule"] != "evenodd" or not pad24_info["hasXMark"]:
         fails.append(f"expected X official heart (evenodd) and header X mark, got {pad24_info}")
 
+    # ---- 24) 2026-12 new X web DOM compatibility (Tailwind + XDS rewrite):
+    # <article role="none"> without data-testid, video player [role="group"][aria-label="视频"]
+    # preceding the engagement bar, .x-avatar + inline 1em affiliate org icon +
+    # .xtb-badge foreign badge, .letterforms-chirp.whitespace-pre-wrap body,
+    # Snowflake ID timestamp recovery from a[id$="-time"][href*="/status/"]
+    # (no <time> tag), and .group/article-card X Article longform card. ----
+    page.evaluate(
+        """() => {
+          const host = document.getElementById('snapcard-host');
+          if (host) host.remove();
+          const wrap = document.createElement('div');
+          wrap.id = 'x2026-fixture';
+          wrap.innerHTML = `
+            <article class="flex flex-col gap-1" role="none" id="tweet-x2026">
+              <div class="@container/post flex items-start justify-between gap-2">
+                <div data-anchor-to-hovered-child="" class="flex items-start gap-2">
+                  <div class="x-avatar rounded-full size-10">
+                    <img alt="@lwssfxhj" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBTAA7" />
+                  </div>
+                  <div id="_r_x26_-author" class="flex items-center gap-1">
+                    <a href="/lwssfxhj"><div class="text-body font-semibold text-primary" dir="auto">小洛</div></a>
+                    <span class="xtb-badge xtb-in"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBTAA7" alt="已收录" /></span>
+                    <svg aria-label="认证账号" viewBox="0 0 24 24"><use href="#icon-verified-premium-color"></use></svg>
+                    <a href="/X"><img alt="X" class="size-[1em] rounded-xs border" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' id='profile_images'/>" /></a>
+                    <a href="/lwssfxhj"><span dir="ltr">@lwssfxhj</span></a>
+                  </div>
+                </div>
+                <a id="_r_x26_-time" href="/lwssfxhj/status/2136410054387532016">8小时</a>
+              </div>
+              <div class="text-body text-primary whitespace-pre-wrap letterforms-chirp" dir="auto">
+                <span id="_r_x26_-text">新版 X 网页测试正文</span>
+              </div>
+              <div class="group/article-card isolate overflow-hidden">
+                <div class="font-article font-bold text-headline1">新版 X 长文标题测试</div>
+                <div class="font-article font-normal text-body">新版 X 长文导语摘要测试</div>
+              </div>
+              <div aria-label="视频" role="group"><video></video></div>
+              <div aria-label="12 条回复、34 转帖、1218 次点赞、155184 次观看" role="group">
+                <div data-engagement-action="reply"><button type="button" aria-label="12 条回复">12</button></div>
+                <div data-engagement-action="retweet"><button type="button" aria-label="34 次转帖">34</button></div>
+                <div data-engagement-action="like"><button type="button" aria-label="1218 次点赞">1218</button></div>
+                <div class="flex shrink-0 items-center">
+                  <button type="button" data-engagement-action="share" aria-label="分享"><span class="x-engagement-pill h-9 w-9"></span></button>
+                </div>
+              </div>
+            </article>
+          `;
+          document.body.appendChild(wrap);
+        }"""
+    )
+    page.wait_for_timeout(150)
+    x26_btn_check = page.evaluate(
+        """() => {
+          const art = document.getElementById('tweet-x2026');
+          const videoGroupBtn = art.querySelector('[aria-label="视频"] .snapcard-btn');
+          const shareClusterBtn = art.querySelector('[data-engagement-action="share"]').parentElement.querySelector('.snapcard-btn');
+          return { inVideoGroup: !!videoGroupBtn, inShareCluster: !!shareClusterBtn };
+        }"""
+    )
+    print("24) 2026-12 X DOM button placement:", x26_btn_check)
+    if x26_btn_check["inVideoGroup"] or not x26_btn_check["inShareCluster"]:
+        fails.append(f"2026-12 X button should mount in share cluster (never video group), got {x26_btn_check}")
+    else:
+        page.locator("#tweet-x2026 .snapcard-btn").click()
+        page.wait_for_timeout(400)
+        x26_card = page.evaluate(
+            """() => {
+              const host = document.getElementById('snapcard-host');
+              const card = host && host.__snapcardExportEl;
+              if (!card) return null;
+              const dateEl = card.querySelector('[data-snapcard-role="date"]');
+              const artTitle = card.querySelector('[data-snapcard-role="article-title"]');
+              const footer = card.querySelector('[data-snapcard-role="footer"]');
+              return {
+                text: card.textContent,
+                date: dateEl ? dateEl.textContent : null,
+                artTitle: artTitle ? artTitle.textContent : null,
+                footer: footer ? footer.textContent : null,
+              };
+            }"""
+        )
+        print("    2026-12 X card extracted:", x26_card)
+        if not x26_card or "小洛" not in x26_card["text"] or "@lwssfxhj" not in x26_card["text"]:
+            fails.append(f"2026-12 X name/handle missing: {x26_card}")
+        if x26_card and ("已收录" in x26_card["text"] or "小洛X" in x26_card["text"]):
+            fails.append(f"2026-12 X foreign badge or org icon leaked: {x26_card}")
+        if not x26_card or not x26_card["date"] or "2026年12月25日" not in x26_card["date"]:
+            fails.append(f"2026-12 X Snowflake date recovery failed: {x26_card}")
+        if not x26_card or x26_card["artTitle"] != "新版 X 长文标题测试":
+            fails.append(f"2026-12 X Article card title failed: {x26_card}")
+        if not x26_card or "1.22K" not in (x26_card["footer"] or ""):
+            fails.append(f"2026-12 X 次点赞 stat parsing failed: {x26_card}")
+
+    page.unroute_all(behavior="ignoreErrors")
+    browser.close()
+
 if console_errors:
     print("\nconsole errors captured:")
     for e in console_errors:

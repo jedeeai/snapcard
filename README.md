@@ -10,8 +10,9 @@
 
 ## 功能
 
-- 在每条推文的互动栏（回复、转发、点赞旁边）加一个小相机图标
-- 点一下生成卡片：头像、昵称、用户名、正文、配图、官方矢量互动图标与数据
+- 在每条推文的互动栏（书签、分享按钮旁边）加一个小相机图标，完整兼容 2026 年底改版后的新版 X（x.com）网页端界面
+- 点一下生成卡片：头像、昵称、用户名、精确到分钟的发布时间（时间线仅显示「8小时」也能自动还原完整年月日时分）、正文、配图、官方矢量互动图标与数据
+- 原生支持 X 长文（Article）一键转分享卡片：自动提取长文封面头图、标题与导语摘要，开启翻译时同步翻译标题与导语
 - 三种卡片样式：白色、深炭灰暗色、壁纸（卡片居中放在背景图上，带柔和立体阴影），所有偏好自动记住
 - 壁纸样式内置 7 张原创渐变背景，也支持上传自己的图片（最多 6 张）。喜欢 macOS 官方壁纸的用户可以自行去苹果官网下载，再用「上传背景」用上（插件本身不内置任何苹果版权素材）
 - 壁纸样式下卡片本体可以选白色或深炭灰黑色，透明度 30% 到 100% 随意调，外框边距支持紧凑（24px）／适中（36px，默认）／宽松（56px）三档切换；配上自己的背景图，每个人做出来的卡片都独一无二
@@ -87,8 +88,9 @@ Turn any post on X (Twitter) into a clean, shareable card right from your timeli
 
 ## Features
 
-- Adds a small camera icon to every post's action bar (next to reply/repost/like)
-- One click generates a clean card with the avatar, name, handle, text, images, and official X-style vector stat icons
+- Adds a small camera icon to every post's action bar (right beside bookmark/share), fully compatible with the redesigned X (x.com) web interface
+- One click generates a clean card with the 400px high-res avatar, name, handle, exact minute-accurate timestamp (even when the timeline only displays relative times like "8h"), text, images, and official X-style vector stat icons
+- Native support for X Articles (longform posts): automatically renders the 5:2 cover image, headline, and excerpt onto the card, with full translation support
 - Three card styles: White, Charcoal Dark (`#111318`), and Wallpaper (card centered on a background photo with layered soft shadows), remembered automatically
 - Wallpaper mode ships with 7 built-in original gradient backgrounds, or upload up to 6 of your own photos. If you prefer official macOS wallpapers, download them yourself from Apple's site and add them via "Upload background" (the extension itself ships no Apple-copyrighted assets)
 - In Wallpaper mode the card itself can be white or dark, with adjustable background opacity (30% to 100%) and three frame padding presets (Compact 24px / Medium 36px / Wide 56px)

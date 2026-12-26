@@ -5,48 +5,75 @@
     <title>SnapCard</title>
     <style>
       body {
-        width: 300px;
+        width: 312px;
         margin: 0;
         padding: 16px;
-        background: #ffffff;
+        background: #f7f9fa;
         color: #0f1419;
-        font-family: -apple-system, "Segoe UI", sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .top-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
       }
       h1 {
-        font-size: 15px;
+        font-size: 15.5px;
         font-weight: 700;
-        margin: 0 0 4px;
+        letter-spacing: -0.01em;
+        margin: 0;
         display: flex;
         align-items: center;
         gap: 8px;
       }
       h1 img {
-        width: 20px;
-        height: 20px;
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+      }
+      .ver-pill {
+        font-size: 11px;
+        font-weight: 600;
+        color: #1d6fa5;
+        background: rgba(29, 155, 240, 0.12);
+        border: 1px solid rgba(29, 155, 240, 0.24);
+        padding: 2px 8px;
+        border-radius: 9999px;
+        font-variant-numeric: tabular-nums;
       }
       p.desc {
-        font-size: 12px;
+        font-size: 12.5px;
         color: #536471;
         line-height: 1.5;
-        margin: 0 0 16px;
+        margin: 0 0 14px;
+      }
+      .card-group {
+        background: #ffffff;
+        border: 1px solid rgba(15, 20, 25, 0.08);
+        border-radius: 12px;
+        padding: 11px 13px;
+        box-shadow: 0 1px 2px rgba(15, 20, 25, 0.03);
       }
       .row {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 10px 0;
-        border-top: 1px solid #eff3f4;
       }
       .row label {
         font-size: 13px;
+        font-weight: 500;
         color: #0f1419;
+        cursor: pointer;
       }
       /* Colorblind-safe toggle: blue when on, neutral gray when off — no red/green. */
       .switch {
         position: relative;
         display: inline-block;
-        width: 38px;
+        width: 40px;
         height: 22px;
         flex-shrink: 0;
       }
@@ -60,7 +87,8 @@
         inset: 0;
         background: #cfd9de;
         border-radius: 9999px;
-        transition: background-color 0.15s ease;
+        cursor: pointer;
+        transition: background-color 0.16s ease;
       }
       .slider::before {
         content: "";
@@ -71,25 +99,44 @@
         top: 3px;
         background: #ffffff;
         border-radius: 50%;
-        transition: transform 0.15s ease;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+        transition: transform 0.16s ease;
+        box-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.25);
+      }
+      input:focus-visible + .slider {
+        outline: 2px solid #1d9bf0;
+        outline-offset: 2px;
       }
       input:checked + .slider {
         background: #1d9bf0;
       }
       input:checked + .slider::before {
-        transform: translateX(16px);
+        transform: translateX(18px);
       }
-      footer {
-        margin-top: 16px;
+      .links-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .link-chip {
+        flex: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 7px 10px;
         font-size: 12px;
-      }
-      footer a {
-        color: #1d9bf0;
+        font-weight: 600;
+        color: #0f1419;
+        background: #ffffff;
+        border: 1px solid rgba(15, 20, 25, 0.1);
+        border-radius: 9px;
         text-decoration: none;
+        transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
       }
-      footer a:hover {
-        text-decoration: underline;
+      .link-chip:hover {
+        color: #1d9bf0;
+        border-color: rgba(29, 155, 240, 0.45);
+        background: rgba(29, 155, 240, 0.05);
       }
       /* Brand bar: SnapCard is an xbangdan.com project. This lives only in
          the extension's own UI (popup) — generated cards themselves stay
@@ -97,41 +144,71 @@
       .brand-bar {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 8px;
         margin-top: 12px;
-        padding-top: 12px;
-        border-top: 1px solid #eff3f4;
+        padding-top: 11px;
+        border-top: 1px solid rgba(15, 20, 25, 0.08);
         color: #536471;
         font-size: 12px;
         text-decoration: none;
       }
+      .brand-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
       .brand-bar img {
-        height: 20px;
+        height: 19px;
         width: auto;
         flex-shrink: 0;
       }
+      .brand-arrow {
+        font-size: 12px;
+        color: #8b98a5;
+      }
       .brand-bar:hover {
+        color: #1d9bf0;
+      }
+      .brand-bar:hover .brand-arrow {
         color: #1d9bf0;
       }
     </style>
   </head>
   <body>
-    <h1><img src="icons/icon48.png" alt="" />SnapCard</h1>
+    <div class="top-head">
+      <h1><img src="icons/icon48.png" alt="" />SnapCard</h1>
+      <span class="ver-pill" id="ext-version">v0.12.26</span>
+    </div>
     <p class="desc" data-i18n="extDescription">Turn any post on X into a beautiful shareable card.</p>
 
-    <div class="row">
-      <label for="watermark-toggle" data-i18n="watermarkLabel">Show the SnapCard watermark on cards</label>
-      <span class="switch">
-        <input type="checkbox" id="watermark-toggle" />
-        <span class="slider"></span>
-      </span>
+    <div class="card-group">
+      <div class="row">
+        <label for="watermark-toggle" data-i18n="watermarkLabel">Show the SnapCard watermark on cards</label>
+        <span class="switch">
+          <input type="checkbox" id="watermark-toggle" />
+          <span class="slider"></span>
+        </span>
+      </div>
     </div>
 
-    <footer><a href="https://github.com/jedeeai/snapcard" target="_blank" rel="noopener">GitHub</a></footer>
+    <div class="links-row">
+      <a
+        class="link-chip"
+        href="https://chromewebstore.google.com/detail/snapcard/lafmgemlagganbgomcopikckfaaehfeh"
+        target="_blank"
+        rel="noopener"
+        data-i18n="webStoreLink"
+      >Web Store</a>
+      <a class="link-chip" href="https://github.com/jedeeai/snapcard" target="_blank" rel="noopener">GitHub</a>
+    </div>
 
     <a class="brand-bar" href="https://xbangdan.com" target="_blank" rel="noopener">
-      <img src="assets/xbangdan-logo.svg" data-i18n-alt="brandLogoAlt" alt="xbangdan" />
-      <span data-i18n="brandBarText">Made by xbangdan.com</span>
+      <span class="brand-left">
+        <img src="assets/xbangdan-logo.svg" data-i18n-alt="brandLogoAlt" alt="xbangdan" />
+        <span data-i18n="brandBarText">Made by xbangdan.com</span>
+      </span>
+      <span class="brand-arrow">↗</span>
     </a>
 
     <script src="popup.js"></script>

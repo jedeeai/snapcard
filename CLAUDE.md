@@ -74,12 +74,15 @@
 
 ## X 改版高危点（改版先查这里）
 
-- 按钮注入锚点：`article` 内 `[role="group"]` 互动栏
-- 互动数据解析：`[role="group"][aria-label]` + views 兜底 `a[href$="/analytics"]`
-- 正文抽取：`[data-testid="tweetText"]`，emoji 是 `<img>` 要拼 alt
-- 折叠检测：`[data-testid="tweet-text-show-more-link"]`
-- React 拦截：注入按钮的 click 必须 window capture 阶段监听，只 stopPropagation 不 preventDefault（x-post-launcher 踩过）
-- 类名假设：`isForeignNode()` 认定 X 自有元素类名只有 `css-`/`r-` 前缀（或无 class），用来过滤第三方插件注入；X 若换类名方案，昵称/正文提取会变空（详见故障记录 2026-08-20）
+- **双引擎 DOM 架构（2026-12 起）**：X 网页端在 2026 年 12 月从旧版 React Native Web（`data-testid`＋`css-/r-` 类名）整体重写为 Tailwind CSS＋XDS＋Base UI。`content.js` 现同时保留新旧两套选择器兜底：
+  - 推文容器扫描：全量 `<article>`（新版移除了 `data-testid="tweet"` 和 `role="article"`，回复流甚至写死 `role="none"`），靠 `findActionBar(article)` 排除无互动栏的嵌套引用帖（`.embedded-tweet` / `[data-slot="embedded-tweet-frame"]`）。
+  - 按钮注入锚点：`findActionBar` 校验 `[data-engagement-action]` / `.x-engagement-button`（旧版兜底 `[data-testid="reply"|"retweet"|"like"]`），**严禁无脑取首个 `[role="group"]`**（新版视频播放器自身挂了 `role="group" aria-label="视频"` 且排在互动栏前面）；优先挂载进新版右侧紧凑组（`[data-engagement-action="share"]` 父容器）。
+  - 互动数据解析：`findActionBar` 的 `aria-label`（新版中文点赞词条为「次点赞」，浏览兜底「浏览」）＋按钮级 `[data-engagement-action="reply"|"retweet"|"like"|"generic"]` 独立兜底＋旧版 `a[href$="/analytics"]`。
+  - 作者与认证标：新版走 `[id$="-author"]` 或 `[data-anchor-to-hovered-child]` 内的 `.font-semibold`（昵称）、`dir="ltr"`（`@handle`）与 `svg use[href*="icon-verified"]`（跨语言认证标）；头像走 `.x-avatar img`（排除 `[data-accessory="true"]` 视频原作者小头像与 `size-[1em]` 企业方形附属图标，`_x96` / `_reasonably_small` 统一升 `_400x400`）。
+  - 正文与 X 长文抽取：新版正文走 `[id$="-text"]` 或 `.letterforms-chirp.whitespace-pre-wrap`；新版 X 长文卡片走 `[class*="group/article-card"]` 提取封面图、`.font-article.font-bold` 标题与 `.font-article.font-normal` 导语摘要。
+  - 时间戳提取：新版全站移除了 `<time datetime>` 标签，由 `extractDatetime` 从该帖专属状态链接（`a[id$="-time"][href*="/status/"]` 或正文及引用框外的相对路径 `/handle/status/<ID>`）反解 64 位雪花 ID `((BigInt(id) >> 22n) + 1288834974657n)` 还原毫秒级 UTC 时间。
+  - 外来插件过滤：`isForeignNode()` 已于 `0.12.26` 从「拒绝非 `css-/r-` 类名」改为 `FOREIGN_CLASS_RE` 精准黑名单（`xtb-`、`snapcard-`、`immersive-translate`、`xku-`、`x-velocity` 等），配合 `isEmojiImage()` 拒绝把 `profile_images` / `/media/` 图片的 `alt` 当 emoji 拼入文字。
+  - React 拦截：注入按钮的 click 必须 window capture 阶段监听，只 stopPropagation 不 preventDefault。
 
 ## 发版规范
 
@@ -92,6 +95,7 @@
 - `0.8.20.4`：修长推文/慢图预览与放大显示不全（decode 后再测量，见故障记录）＋媒体布局改版：单图全显、双图等高全显、3+ 图「图片竖排」开关（见上方关键决策）
 - `0.8.20.5`：壁纸模式卡片白/黑＋透明度（去重用途）＋翻译开关恒显示方向自适应＋中/EN 按钮挪独立顶行不再压图（见上方关键决策）
 - `0.11.22`：卡片视觉全面精修——壁纸外边距默认由 60px 缩至 36px 并新增「紧凑 24 / 适中 36 / 宽松 56」三档记忆切换（`storage.sync` key `wallpaperPadding`）；底部 4 枚互动符号换为 X 官方原版矢量路径（含严格对称 `fill-rule="evenodd"` 空心爱心，17px + 等宽数字垂直居中 + 28px 间距）；作者头部两行重构（昵称＋蓝V / `@handle · 日期`）＋右上角克制 X 官方来源标志；深色主题由死黑 `#000000` 升级为质感深炭灰 `#111318`；新增三层物理阴影、1px 微描边、半透明高光内边、正文 `@/#`/链接蓝色高亮及配图 14px 同心圆角描边。
+- `0.12.26`：全面适配 2026 年 12 月新版 X 网页端（Tailwind＋XDS 架构重写）＋新增 X 长文（Article）一键成卡与同步翻译＋雪花 ID（Snowflake）毫秒级时间反解＋预览弹窗（品牌顶栏／浅灰衬底舱／色盲安全胶囊开关／`overscroll-behavior: contain` 锁滚轮防穿透）与 Popup（动态版本徽章＋Chrome 商店与 GitHub 双快捷入口）同步升级。
 
 ## 复用来源（只抄不引用）
 
@@ -101,6 +105,8 @@
 - immersive-translate-jedee：谷歌翻译调用＋缓存
 
 ## 故障记录
+
+- **2026-12-26（X 网页端底层架构大改版致插件全面失效）相机图标不显示、视频帖误插、昵称正文全空、日期丢失**：2026 年 12 月底 X 网页端从 React Native Web 彻底重写为 Tailwind CSS＋XDS＋Base UI，同时触发了 5 处断层：① `<article>` 删掉了 `data-testid="tweet"` 和 `role="article"`（回复流甚至挂 `role="none"`），导致 `scanForTweets` 找不到任何推文；② 新版视频播放器外层自身挂了 `role="group" aria-label="视频"` 且排在底部互动栏之前，无脑取首个 `[role="group"]` 会把按钮塞进视频画面、互动数读成 0；③ 旧版 `isForeignNode()` 拒绝一切非 `css-/r-` 类名，把新版 Tailwind 类名全盘误杀，昵称与正文提取全空；④ `User-Name`、`tweetText`、`Tweet-User-Avatar`、`tweetPhoto` 与 `<time datetime>` 全部移除，且引用帖外层多了 `.embedded-tweet` 隐藏状态链接；⑤ 中文点赞词条变为「次点赞」。修法（`v0.12.26`）：改为新旧双引擎兼容，`findActionBar()` 校验 `[data-engagement-action]` 锁定真互动栏并挂入右侧「书签＋分享」紧凑槽位；`isForeignNode()` 改为精准第三方扩展类名前缀黑名单＋`isEmojiImage()` 过滤企业方形图标；清理克隆节点时连同 `.embedded-tweet` / `[data-slot="embedded-tweet-frame"]` 一并摘除；无 `<time>` 时从推文自身 `/status/<ID>` 链接反解 64 位雪花 ID 还原精确到分钟的发布时间；顺带新增 `.group/article-card` X 长文卡片提取与渲染。回归锁：`tests/smoke.py` 新增第 24 项新版 X DOM 综合断言。
 
 - **2026-08-20（真实使用反馈）长推文/大图推文的预览缩略图显示不全，点放大也看不全顶部**：两个因素叠加。① 单图模式旧实现 `height:auto`，高度取决于图片自然尺寸，图片没下载完时是 0 高（多图网格有显式 aspect-ratio 不受影响）；② 三处一次性测量（`buildWallpaperFrame` 量卡片定外框、`renderScaledPreview` probe 量卡片定缩放、900px 安全阀）全部在图片加载完成**之前**执行。于是长推文（图片下载慢）量出一张「只有文字的矮卡片」，壁纸框和预览 wrapper 按矮的定死，图片到达后卡片猛涨：壁纸模式卡片在固定小框里居中→上下溢出→预览（overflow hidden）裁掉顶部，放大层里上溢部分在滚动容器可达范围之外（flex 居中溢出的上半段滚动条够不到），所以「放大也显示不全」。白卡模式则是预览 wrapper 高度定小了被裁下半截（8/19 三文治图片变扁条同根因）。修复＝`waitForImages`（img.decode 全部完成，5s 兜底）之后才测量＋单图给显式 aspect-ratio（见 v0.8.20.4 关键决策）。**教训：卡片布局里任何依赖图片自然尺寸的地方，都必须保证「测量发生在 decode 之后」或「布局根本不依赖加载状态」，一次性测量+异步资源=定时炸弹。** 回归锁：smoke 第 19 项用 `page.route` 人工延迟 400ms 的图复现，反证过（撤修复→壁纸框 535 vs 卡片 1115，红）。
 - **2026-08-20（真实使用反馈）「复制图片」第一次点经常失败，切过一次样式再点就好了**：根因是 Chrome 的剪贴板写入要求 transient user activation（瞬时用户手势授权，点击后约 5 秒内有效），而旧代码是「先 `await renderCardToPng`（要现场下载头像＋所有配图，国内走代理时轻松超 5 秒）再 `clipboard.write`」——首次渲染冷缓存超时，write 被拒（NotAllowedError）；用户切一次样式等于让图片进了 HTTP 缓存，第二次渲染快到能赶在窗口内，看起来就像「必须先点别的才能用」。修复：点击瞬间就把 blob 的 Promise 塞进 `ClipboardItem` 同步调 `clipboard.write`（规范就是为这个场景设计的），渲染耗时不再受手势时效约束；顺带给复制按钮加了「生成中…」等待态（原来只有下载按钮有，复制按钮静默 disabled，用户以为卡死）。**教训：任何「用户点击 → 长异步 → 需要手势授权的 API（clipboard/window.open/全屏等）」链路都是这个坑，授权敏感调用必须在点击同步栈里发起。**
